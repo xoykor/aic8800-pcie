@@ -27,8 +27,9 @@ install_fw:
 
 install_udev:
 	install -d $(LIBEXEC_DEST) $(UDEV_DEST)
-	install -m 755 udev/ax900-bt-bind.sh $(LIBEXEC_DEST)/ax900-bt-bind.sh
-	install -m 644 udev/99-ax900-bt.rules $(UDEV_DEST)/99-ax900-bt.rules
+	rm -f $(UDEV_DEST)/99-ax900-bt.rules $(LIBEXEC_DEST)/ax900-bt-bind.sh
+	install -m 755 udev/aic8800-pcie-bt-bind.sh $(LIBEXEC_DEST)/aic8800-pcie-bt-bind.sh
+	install -m 644 udev/99-aic8800-pcie-bt.rules $(UDEV_DEST)/99-aic8800-pcie-bt.rules
 	udevadm control --reload-rules || true
 
 install: modules install_fw install_udev
@@ -38,13 +39,15 @@ install: modules install_fw install_udev
 	install -m 644 drivers/aic_btusb/aic_btusb.ko /lib/modules/$(KVER)/kernel/drivers/bluetooth/
 	depmod -a $(KVER)
 	install -d /etc/modules-load.d
-	printf "aic_btusb\naic8800D80_fdrv\n" > /etc/modules-load.d/ax900.conf
+	rm -f /etc/modules-load.d/ax900.conf
+	printf "aic_btusb\naic8800D80_fdrv\n" > /etc/modules-load.d/aic8800-pcie.conf
 
 uninstall:
 	rm -f /lib/modules/$(KVER)/kernel/drivers/net/wireless/aic8800D80/aic8800D80_fdrv.ko
 	rm -f /lib/modules/$(KVER)/kernel/drivers/bluetooth/aic_btusb.ko
-	rm -f /etc/modules-load.d/ax900.conf
-	rm -f $(UDEV_DEST)/99-ax900-bt.rules $(LIBEXEC_DEST)/ax900-bt-bind.sh
+	rm -f /etc/modules-load.d/aic8800-pcie.conf /etc/modules-load.d/ax900.conf
+	rm -f $(UDEV_DEST)/99-aic8800-pcie-bt.rules $(LIBEXEC_DEST)/aic8800-pcie-bt-bind.sh \
+	      $(UDEV_DEST)/99-ax900-bt.rules $(LIBEXEC_DEST)/ax900-bt-bind.sh
 	udevadm control --reload-rules || true
 	depmod -a $(KVER)
 

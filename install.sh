@@ -9,7 +9,7 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PKG_NAME="ax900-pcie"
+PKG_NAME="aic8800-pcie"
 PKG_VER="1.0.0"
 
 echo "[1/4] Instalando firmwares AICSemi em /lib/firmware/..."
@@ -20,6 +20,8 @@ make -C "$REPO_DIR" install_udev
 
 if command -v dkms >/dev/null 2>&1; then
     echo "[3/4] Registrando e compilando módulos via DKMS (${PKG_NAME}/${PKG_VER})..."
+    dkms remove -m "ax900-pcie" -v "$PKG_VER" --all 2>/dev/null || true
+    rm -rf "/usr/src/ax900-pcie-${PKG_VER}"
     dkms remove -m "$PKG_NAME" -v "$PKG_VER" --all 2>/dev/null || true
     rm -rf "/usr/src/${PKG_NAME}-${PKG_VER}"
     mkdir -p "/usr/src/${PKG_NAME}-${PKG_VER}"
@@ -35,7 +37,8 @@ if command -v dkms >/dev/null 2>&1; then
         dkms install -m "$PKG_NAME" -v "$PKG_VER" -k "$kver" --force
     done
     install -d /etc/modules-load.d
-    printf "aic_btusb\naic8800D80_fdrv\n" > /etc/modules-load.d/ax900.conf
+    rm -f /etc/modules-load.d/ax900.conf
+    printf "aic_btusb\naic8800D80_fdrv\n" > /etc/modules-load.d/aic8800-pcie.conf
 else
     echo "[3/4] DKMS não encontrado; compilando e instalando para todos os kernels instalados..."
     for kdir in /lib/modules/*/build; do
@@ -66,7 +69,7 @@ done
 for devpath in /sys/bus/usb/devices/*:1.0; do
     [[ -e "$devpath" ]] || continue
     iface="$(basename "$devpath")"
-    /usr/local/libexec/ax900-bt-bind.sh "$iface" || true
+    /usr/local/libexec/aic8800-pcie-bt-bind.sh "$iface" || true
 done
 
 echo ""
