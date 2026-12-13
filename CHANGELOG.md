@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.0 (2026-12-13)
+- **Mainline `btusb` Support:** Removed out-of-tree `aic_btusb` and custom `udev` bind scripts; the internal USB Bluetooth controller (`a69c:8d85`) now runs directly on the mainline Linux `btusb` driver (verified A2DP SBC-XQ, HFP mSBC/CVSD, Bluetooth 5.4).
+- **Codebase Cleanup:** Stripped ~15,000 lines of unused SDIO, USB, bridge, beamformer, debugfs, and legacy Android platform code from `drivers/aic8800_fdrv/`.
+- **Clean Upgrade Path:** `install.sh`, `Makefile`, and `aic8800-pcie-dkms` automatically remove legacy `aic_btusb` and `udev` rules on upgrade.
+
 ## v1.0.0 (2026-12-13)
 - **Modern Kernel & Clang/LTO Support:** Updated `aic8800D80_fdrv` and `aic_btusb` for Linux 6.x–7.x kernels (tested on 7.3.x BORE + Clang/LTO) with DKMS auto-rebuild.
 - **PCIe + Internal USB Bluetooth Coexistence:** Initializes the internal USB HCI (`0x40100020 = 0x3`) and uploads `fmacfwbt_8800D80_pcie.bin` cleanly.

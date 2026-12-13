@@ -12,13 +12,11 @@ Linux PCIe Wi-Fi 6 + internal USB Bluetooth driver (**DKMS**) for **AICSemi AIC8
 
 ## Key Features & Improvements
 - **Modern Kernel & Clang/LTO Support:** Compiles cleanly on Linux 6.x and 7.x kernels (tested on CachyOS 7.3.x BORE + LTO) with DKMS auto-rebuild.
-- **PCIe + Internal USB Bluetooth Coexistence:**
+- **PCIe + Native Mainline Bluetooth Coexistence:**
   - Uploads `fmacfwbt_8800D80_pcie.bin` and initializes the internal USB HCI (`0x40100020 = 0x3`) cleanly.
-  - Isolated `udev` rules (`99-aic8800-pcie-bt.rules` + `aic8800-pcie-bt-bind.sh`) bind only AICSemi USB BT IDs (`a69c:8d85` / `a69c:8d95` / `a69c:8d81`) without unloading `btusb` or interfering with external Bluetooth dongles.
-- **Bluetooth Audio & Link Stability (`aic_btusb` & `aic8800_fdrv`):**
+  - The internal USB Bluetooth controller (`a69c:8d85`) binds directly to the mainline Linux **`btusb`** driver (verified A2DP SBC-XQ, HFP mSBC/CVSD, Bluetooth 5.4), eliminating out-of-tree `aic_btusb` and custom `udev` bind scripts.
+- **Bluetooth RF & Coexistence Tuning (`aic8800_fdrv`):**
   - Restores native Bluetooth max TX power (`0x00007F2F`) matching the vendor `fw_patch_table_8800d80_u02.bin` default (`AICBT_MODE_T`).
-  - Disables USB runtime autosuspend (`supports_autosuspend = 0`) to prevent OS power managers from suspending the internal HCI during active audio.
-  - Fixes bulk ACL TX (`URB_ZERO_PACKET`), SCO byte counting on modern kernels, ISOC alt-setting selection, 4x bulk RX URBs, and removes `mdelay(10)` busy-waits.
 - **Driver-Side Idle Scan Burst Throttling (`scan_cooldown_sec=30`):**
   - On 1T1R combo chips sharing a single 2.4 GHz radio chain, aggressive background wildcard scans from user-space network managers while `wlan0` is disconnected can cause periodic 0.5–1s Bluetooth audio dropouts.
   - The driver throttles repeated wildcard background scans while `wlan0` is disconnected (`scan_cooldown_sec=30` by default; `0` disables), while immediately allowing directed SSID scans and active connections.

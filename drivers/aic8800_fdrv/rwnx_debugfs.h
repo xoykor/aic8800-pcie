@@ -196,7 +196,7 @@ struct rwnx_debugfs {
 static inline int rwnx_dbgfs_register(struct rwnx_hw *rwnx_hw, const char *name) { return 0; }
 static inline void rwnx_dbgfs_unregister(struct rwnx_hw *rwnx_hw) {}
 static inline int rwnx_um_helper(struct rwnx_debugfs *rwnx_debugfs, const char *cmd){return 0;}
-static inline int rwnx_trigger_um_helper(struct rwnx_debugfs *rwnx_debugfs){}
+static inline int rwnx_trigger_um_helper(struct rwnx_debugfs *rwnx_debugfs) { return 0; }
 
 #ifdef CONFIG_RWNX_FULLMAC
 static inline void rwnx_dbgfs_register_rc_stat(struct rwnx_hw *rwnx_hw, struct rwnx_sta *sta)  {}
