@@ -1,0 +1,19 @@
+# AX900 / AIC8800D80 / AIC8800M80P internal USB Bluetooth HCI rules.
+# Strictly scoped to AICSemi (idVendor == a69c) so external USB Bluetooth dongles
+# (e.g. Realtek/Intel on generic btusb) are NEVER touched or interrupted.
+
+# Keep USB runtime PM active ("on") on internal motherboard USB header for AICSemi
+ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", \
+  ATTR{idVendor}=="a69c", TEST=="power/control", ATTR{power/control}="on"
+
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
+  ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="8d85", ATTR{bInterfaceNumber}=="00", \
+  RUN+="/usr/local/libexec/ax900-bt-bind.sh %k"
+
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
+  ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="8d95", ATTR{bInterfaceNumber}=="00", \
+  RUN+="/usr/local/libexec/ax900-bt-bind.sh %k"
+
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
+  ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="8d81", ATTR{bInterfaceNumber}=="00", \
+  RUN+="/usr/local/libexec/ax900-bt-bind.sh %k"
