@@ -25,7 +25,16 @@ Linux PCIe Wi-Fi 6 + internal USB Bluetooth driver (**DKMS**) for **AICSemi AIC8
 - **Quiet Default Kernel Logging:**
   - Sets `aicwf_dbg_level=1` (`LOGERROR`) by default to avoid `LOGTRACE` spam in `dmesg`/`journalctl` (still adjustable at runtime via module parameter).
 
-## Installation (DKMS)
+## Installation
+
+### Arch Linux / CachyOS (AUR)
+```bash
+paru -S aic8800-pcie-dkms
+# or
+yay -S aic8800-pcie-dkms
+```
+
+### Manual (DKMS)
 ```bash
 git clone https://github.com/xoykor/aic8800-pcie.git
 cd aic8800-pcie
