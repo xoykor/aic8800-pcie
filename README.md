@@ -12,9 +12,10 @@ Linux PCIe Wi-Fi 6 + internal USB Bluetooth driver (**DKMS**) for **AICSemi AIC8
 
 ## Key Features & Improvements
 - **Modern Kernel & Clang/LTO Support:** Compiles cleanly on Linux 6.x and 7.x kernels (tested on CachyOS 7.3.x BORE + LTO) with DKMS auto-rebuild.
-- **PCIe + Native Mainline Bluetooth Coexistence:**
+- **PCIe + Bluetooth Coexistence (`aic8800D80_fdrv` + `aic_btusb`):**
   - Uploads `fmacfwbt_8800D80_pcie.bin` and initializes the internal USB HCI (`0x40100020 = 0x3`) cleanly.
-  - The internal USB Bluetooth controller (`a69c:8d85`) binds directly to the mainline Linux **`btusb`** driver (verified A2DP SBC-XQ, HFP mSBC/CVSD, Bluetooth 5.4), eliminating out-of-tree `aic_btusb` and custom `udev` bind scripts.
+  - Temporarily ships `aic_btusb` (with isolated `udev` binding for `a69c:8d85/8d95/8d81` and the 4 unnecessary `HCI_QUIRK_BROKEN_*` quirks removed) to provide `URB_ZERO_PACKET` on 512-byte bulk OUT transfers, preventing `link tx timeout` / stalled connections under concurrent A2DP AAC audio and BR/EDR HID controller load.
+  - **Upstream Kernel Fix:** Submitted to `linux-bluetooth` ([lore.kernel.org](https://lore.kernel.org/r/20261213-aic8800-zlp-v1-1-0069d8d1fbb3@ufrn.edu.br) | [Patchwork](https://patchwork.kernel.org/series/1242249/) | [`patches/0001-Bluetooth-btusb-Add-URB_ZERO_PACKET-quirk-for-AICSem.patch`](patches/0001-Bluetooth-btusb-Add-URB_ZERO_PACKET-quirk-for-AICSem.patch)). Once this lands in mainline/stable distro kernels, `aic_btusb` will be dropped in favor of mainline `btusb`.
 - **Bluetooth RF & Coexistence Tuning (`aic8800_fdrv`):**
   - Restores native Bluetooth max TX power (`0x00007F2F`) matching the vendor `fw_patch_table_8800d80_u02.bin` default (`AICBT_MODE_T`).
 - **Driver-Side Idle Scan Burst Throttling (`scan_cooldown_sec=30`):**

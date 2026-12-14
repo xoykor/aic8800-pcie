@@ -1,0 +1,79 @@
+From 746b4f74b89589b4f7867ea9d95f5fca90844d77 Mon Sep 17 00:00:00 2001
+From: Fernando Victor Oliveira de Araujo <fernando.araujo.057@ufrn.edu.br>
+Date: Sun, 13 Dec 2026 17:39:50 -0300
+Subject: [PATCH] Bluetooth: btusb: Add URB_ZERO_PACKET quirk for AICSemi
+ AIC8800D80
+
+The AICSemi AIC8800D80 USB Bluetooth controller (0xa69c:0x8d85, exposed
+after the PCIe Wi-Fi driver loads firmware) uses generic class
+0xe0/0x01/0x01 with a 512-byte High-Speed bulk OUT endpoint (0x04).
+
+The controller requires a USB Zero Length Packet (ZLP) to terminate
+bulk OUT ACL transfers whose length is an exact multiple of the 512-byte
+wMaxPacketSize. Without URB_ZERO_PACKET, sustained variable-length ACL
+traffic (such as A2DP AAC playback concurrent with a BR/EDR HID
+controller) leaks ACL TX credits until the link stalls and drops:
+
+  Bluetooth: hci0: link tx timeout
+  Bluetooth: hci0: killing stalled connection 99:c4:fc:4a:56:55
+  Bluetooth: hci0: hardware error 0x00
+
+Add BTUSB_AICSEMI for 0xa69c:0x8d85 and set URB_ZERO_PACKET in
+alloc_bulk_urb(), which eliminates the TX timeouts, stalled
+connections, and hardware errors under concurrent A2DP AAC and HID
+traffic.
+
+T:  Bus=01 Lev=01 Prnt=01 Port=06 Cnt=04 Dev#=  6 Spd=480  MxCh= 0
+D:  Ver= 2.00 Cls=e0(wlcon) Sub=01 Prot=01 MxPS=64 #Cfgs=  1
+P:  Vendor=a69c ProdID=8d85 Rev=01.00
+S:  Manufacturer=AICSemi
+S:  Product=AIC 8800D80
+S:  SerialNumber=20220103
+C:  #Ifs= 2 Cfg#= 1 Atr=80 MxPwr=500mA
+I:  If#= 0 Alt= 0 #EPs= 3 Cls=e0(wlcon) Sub=01 Prot=01 Driver=btusb
+E:  Ad=04(O) Atr=02(Bulk) MxPS= 512 Ivl=0ms
+E:  Ad=83(I) Atr=03(Int.) MxPS=  64 Ivl=125us
+E:  Ad=84(I) Atr=02(Bulk) MxPS= 512 Ivl=0ms
+I:  If#= 1 Alt= 0 #EPs= 2 Cls=e0(wlcon) Sub=01 Prot=01 Driver=btusb
+E:  Ad=05(O) Atr=01(Isoc) MxPS=   0 Ivl=1ms
+E:  Ad=85(I) Atr=01(Isoc) MxPS=   0 Ivl=1ms
+Signed-off-by: Fernando Victor Oliveira de Araujo <fernando.araujo.057@ufrn.edu.br>
+---
+ drivers/bluetooth/btusb_main.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/bluetooth/btusb_main.c b/drivers/bluetooth/btusb_main.c
+index c18844e3c..64e33961b 100644
+--- a/drivers/bluetooth/btusb_main.c
++++ b/drivers/bluetooth/btusb_main.c
+@@ -70,6 +70,7 @@ static struct usb_driver btusb_driver;
+ #define BTUSB_INTEL_NO_WBS_SUPPORT	BIT(26)
+ #define BTUSB_ACTIONS_SEMI		BIT(27)
+ #define BTUSB_BARROT			BIT(28)
++#define BTUSB_AICSEMI			BIT(29)
+ #define BTUSB_QUALCOMM			BIT(30)
+ 
+ static const struct usb_device_id btusb_table[] = {
+@@ -947,6 +948,9 @@ static const struct usb_device_id quirks_table[] = {
+ 	/* Actions Semiconductor ATS2851 based devices */
+ 	{ USB_DEVICE(0x10d7, 0xb012), .driver_info = BTUSB_ACTIONS_SEMI },
+ 
++	/* AICSemi AIC8800D80 Bluetooth devices */
++	{ USB_DEVICE(0xa69c, 0x8d85), .driver_info = BTUSB_AICSEMI },
++
+ 	/* Silicon Wave based devices */
+ 	{ USB_DEVICE(0x0c10, 0x0000), .driver_info = BTUSB_SWAVE },
+ 
+@@ -2300,6 +2304,9 @@ static struct urb *alloc_bulk_urb(struct hci_dev *hdev, struct sk_buff *skb)
+ 	usb_fill_bulk_urb(urb, data->udev, pipe,
+ 			  skb->data, skb->len, btusb_tx_complete, skb);
+ 
++	if (data->match_id->driver_info & BTUSB_AICSEMI)
++		urb->transfer_flags |= URB_ZERO_PACKET;
++
+ 	skb->dev = (void *)hdev;
+ 
+ 	return urb;
+-- 
+2.56.1
+
