@@ -10,7 +10,7 @@ fi
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_NAME="aic8800-pcie"
-PKG_VER="1.1.1"
+PKG_VER="1.1.2"
 
 echo "[1/4] Instalando firmwares AICSemi em /lib/firmware/..."
 make -C "$REPO_DIR" install_fw

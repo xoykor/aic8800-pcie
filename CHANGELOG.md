@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.1.2 (2026-12-22)
+- **Linux 7.4 Compatibility:** Updated `rwnx_cfg80211_add_key`, `rwnx_cfg80211_get_key`, `rwnx_cfg80211_del_key`, and internal `add_key` call in `drivers/aic8800_fdrv/rwnx_main.c` for the Linux 7.4 `cfg80211_ops` change from `bool pairwise` to `enum nl80211_key_type type` (guarded with `LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)`).
+
 ## v1.1.1 (2026-12-14)
 - **Bluetooth `URB_ZERO_PACKET` Fix Out of the Box:** Temporarily restored `aic_btusb` and isolated `udev` binding (`a69c:8d85/8d95/8d81`) so current kernels get `URB_ZERO_PACKET` on 512-byte bulk OUT transfers, preventing `link tx timeout` / stalled connections under concurrent A2DP AAC and BR/EDR HID traffic.
 - **Full Bluetooth 5.4 Feature Support:** Removed the 4 unnecessary `HCI_QUIRK_BROKEN_*` quirks from `aic_btusb.c` (`ERR_DATA_REPORTING`, `ENHANCED_SETUP_SYNC_CONN`, `MWS_TRANSPORT_CONFIG`, `LOCAL_EXT_FEATURES_PAGE_2`).
