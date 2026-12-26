@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.3 (2026-12-26)
+- **Non-Blocking Firmware Assert Handling (`fw_no_assert_halt=1`):** Optionally applies a version-checked in-SRAM override before releasing the embedded CPU so non-fatal firmware assertions notify the host mailbox (`PCIE_FW_ERR_BIT`) and log a rate-limited kernel warning instead of disabling interrupts and halting the SoC (keeping all `.bin` firmware files untouched on disk).
+- **Internal SoC Crash Recovery (No PCIe Bus Reset):** Handles fatal `PCIE_FW_ERR_BIT` exceptions and command queue timeouts by resetting only the embedded SoC cores (`aicwf_pcie_preboot_init()`), reloading firmware, and restoring the active Wi-Fi interface with a 10-second cooldown.
+- **PCIe Probe Error-Path Fix:** Releases IRQ, MSI, BAR mappings, and memory cleanly in `aicwf_pcie_probe()` when `aicwf_pcie_setst()` fails, preventing kernel IRQ/MSI domain warnings. Also reordered `pci_disable_msi()` before `pci_disable_device()` in `aicwf_pcie_remove()`.
+- **USB Runtime PM & Native `btusb` Auto-Detection:** Triggers `aic8800-pcie-bt-bind.sh` on `add|bind` so `power/control` remains `"on"` for `a69c:8d85/8d95/8d81` even after `btusb_probe()` runs, and automatically keeps `btusb` bound when the running kernel already carries `USB_DEVICE(0xa69c, 0x8d85)`.
+- **Driver-Scoped NetworkManager Stability (`90-aic8800-pcie.conf`):** Sets `wifi.scan-rand-mac-address=no` only for `driver:aic8800D80_fdrv` to stop periodic `wlan0` teardown/recreation cycles during background scans while keeping normal Wi-Fi functionality active.
+- **Safe Module Unload & PCIe Unbind:** Quiesces PCIe mailbox IRQs and embedded DMA, clears `pcidev->rwnx_hw`, and calls `synchronize_irq()` in `rwnx_platform_off()` before freeing `wiphy`, fixing a use-after-free race during `modprobe -r aic8800D80_fdrv` or PCIe unbind.
+
 ## v1.1.2 (2026-12-22)
 - **Linux 7.4 Compatibility:** Updated `rwnx_cfg80211_add_key`, `rwnx_cfg80211_get_key`, `rwnx_cfg80211_del_key`, and internal `add_key` call in `drivers/aic8800_fdrv/rwnx_main.c` for the Linux 7.4 `cfg80211_ops` change from `bool pairwise` to `enum nl80211_key_type type` (guarded with `LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)`).
 

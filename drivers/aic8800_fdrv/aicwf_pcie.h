@@ -68,6 +68,8 @@ int rwnx_plat_bin_fw_upload_2(struct rwnx_hw *rwnx_hw, u32 fw_addr, char *filena
 int patch_config(struct rwnx_hw *rwnx_hw);
 int pcie_reset_firmware(struct rwnx_hw *rwnx_hw, u32 fw_addr);
 int pcie_rxbuf_rep_thread(void *data);
+void aicwf_pcie_schedule_recovery(struct rwnx_hw *rwnx_hw, const char *reason);
+void aicwf_pcie_fw_recover_work(struct work_struct *work);
 
 #ifdef CONFIG_WS
 void rwnx_pm_stay_awake_pc(struct rwnx_hw *rwnx_hw);

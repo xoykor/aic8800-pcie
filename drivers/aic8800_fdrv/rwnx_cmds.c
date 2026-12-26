@@ -248,6 +248,10 @@ static int cmd_mgr_queue(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd *cmd)
 			}
 			err = -ETIMEDOUT;
 			spin_unlock_bh(&cmd_mgr->lock);
+#ifdef AICWF_PCIE_SUPPORT
+			if (pciedev->rwnx_hw && !pciedev->rwnx_hw->pci_suspending)
+				aicwf_pcie_schedule_recovery(pciedev->rwnx_hw, "command queue timeout");
+#endif
 		} else {
 			rwnx_cmd_free(cmd);//kfree(cmd);
 			if (!list_empty(&cmd_mgr->cmds))

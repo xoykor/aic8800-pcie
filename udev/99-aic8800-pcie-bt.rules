@@ -6,14 +6,14 @@
 ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", \
   ATTR{idVendor}=="a69c", TEST=="power/control", ATTR{power/control}="on"
 
-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
   ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="8d85", ATTR{bInterfaceNumber}=="00", \
   RUN+="/usr/local/libexec/aic8800-pcie-bt-bind.sh %k"
 
-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
   ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="8d95", ATTR{bInterfaceNumber}=="00", \
   RUN+="/usr/local/libexec/aic8800-pcie-bt-bind.sh %k"
 
-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", \
   ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="8d81", ATTR{bInterfaceNumber}=="00", \
   RUN+="/usr/local/libexec/aic8800-pcie-bt-bind.sh %k"

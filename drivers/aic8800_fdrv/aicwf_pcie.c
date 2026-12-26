@@ -93,6 +93,8 @@ irqreturn_t aicwf_pcie_irq_hdlr(int irq, void *dev_id)
 
 extern u8 data_cnt;
 extern int rwnx_plat_bin_fw_upload_2(struct rwnx_hw *rwnx_hw, u32 fw_addr, char *filename);
+extern void rwnx_cmd_free(struct rwnx_cmd *cmd);
+extern int rwnx_plat_userconfig_load(struct rwnx_hw *rwnx_hw);
 
 static int aicwf_sw_resume(void)
 {
@@ -152,29 +154,28 @@ static int aicwf_sw_resume(void)
 static int aicwf_resume_access(void)
 {
 	int ret = 0;
-	//struct mm_add_if_cfm add_if_cfm;
-	//struct mm_set_stack_start_cfm set_start_cfm;
-	//struct aicbsp_feature_t feature;
 	struct rwnx_hw *rwnx_hw = g_rwnx_plat->pcidev->rwnx_hw;
 	struct rwnx_vif *rwnx_vif;
 	struct rwnx_vif *rwnx_vif_param = NULL;
 	struct rwnx_cmd *cur = NULL;
 	struct rwnx_cmd *nxt = NULL;
+#ifdef CONFIG_USB_BT
+	struct aicbt_patch_table *head = NULL;
+	struct aicbt_patch_info_t patch_info = {
+		.info_len          = 0,
+		.adid_addrinf      = 0,
+		.addr_adid         = 0,
+		.patch_addrinf     = 0,
+		.addr_patch        = 0,
+		.reset_addr        = 0,
+		.reset_val         = 0,
+		.adid_flag_addr    = 0,
+		.adid_flag         = 0,
+	};
+#endif
+
 	aicwf_pcie_preboot_init(rwnx_hw->pcidev);
 #ifdef CONFIG_USB_BT
-    struct aicbt_patch_table *head = NULL;
-    struct aicbt_patch_info_t patch_info = {
-        .info_len          = 0,
-        .adid_addrinf      = 0,
-        .addr_adid         = 0,
-        .patch_addrinf     = 0,
-        .addr_patch        = 0,
-        .reset_addr        = 0,
-        .reset_val         = 0,
-        .adid_flag_addr    = 0,
-        .adid_flag         = 0,
-    };
-
     head = aicbt_patch_table_alloc(rwnx_hw, FW_PATCH_TABLE_NAME_8800D80_U02);
     if (head == NULL){
         printk("aicbt_patch_table_alloc fail\n");
@@ -187,6 +188,7 @@ static int aicwf_resume_access(void)
     aicbt_patch_info_unpack(&patch_info, head);
     if(patch_info.info_len == 0) {
         printk("%s, aicbt_patch_info_unpack fail\n", __func__);
+        aicbt_patch_table_free(head);
         return -1;
     }
 
@@ -194,12 +196,14 @@ static int aicwf_resume_access(void)
 
 	if(rwnx_plat_bin_fw_upload_2(rwnx_hw, patch_info.addr_adid, FW_ADID_BASE_NAME_8800D80_U02)) {
 		printk("%s load patch fail 1\n", __func__);
+		aicbt_patch_table_free(head);
 		return -1;
 	}
 	if (rwnx_hw->pcidev->is_1bar) {
 		u32 usb_bt_cfg = 0x3;
 		if (aicwf_pcie_tran(rwnx_hw->pcidev, 0x40100020, &usb_bt_cfg, sizeof(usb_bt_cfg), AIC_TRAN_DRV2EMB, 1)) {
 			printk("%s write 0x40100020 fail\n", __func__);
+			aicbt_patch_table_free(head);
 			return -1;
 		}
 	} else {
@@ -207,6 +211,7 @@ static int aicwf_resume_access(void)
 	}
 	if(rwnx_plat_bin_fw_upload_2(rwnx_hw, patch_info.addr_patch, FW_PATCH_BASE_NAME_8800D80_U02)) {
 		printk("%s load patch fail 2\n", __func__);
+		aicbt_patch_table_free(head);
 		return -1;
 	}
 	if (aicbt_patch_table_load(rwnx_hw, head)) {
@@ -241,7 +246,11 @@ static int aicwf_resume_access(void)
 		printk("resume_cmd_id: %d\n", cur->id);
 		list_del(&cur->list);
 		rwnx_hw->cmd_mgr->queue_sz--;
-		if (!(cur->flags & RWNX_CMD_FLAG_NONBLOCK))
+		cur->result = -EIO;
+		cur->flags |= RWNX_CMD_FLAG_DONE;
+		if (cur->flags & RWNX_CMD_FLAG_NONBLOCK)
+			rwnx_cmd_free(cur);
+		else
 			complete(&cur->complete);
 	}
 	if(rwnx_hw->pcidev->cmd_mgr.state == RWNX_CMD_MGR_STATE_CRASHED) {
@@ -261,6 +270,13 @@ static int aicwf_resume_access(void)
 		}
 	}
 
+	/* Allow rwnx_task to process confirmation IRQs before sending restore */
+	rwnx_hw->pci_suspending = 0;
+	if (rwnx_hw->is_irq_disable) {
+		rwnx_hw->is_irq_disable = 0;
+		enable_irq(rwnx_hw->pcidev->pci_dev->irq);
+	}
+
 #ifdef USE_5G
 	ret  = rwnx_send_resume_restore(rwnx_hw, 1, 0, CO_BIT(5), 0, rwnx_vif_param);
 #else
@@ -271,10 +287,53 @@ static int aicwf_resume_access(void)
 		return ret;
 	}
 
+	rwnx_plat_userconfig_load(rwnx_hw);
+
 	mdelay(200);
-	rwnx_hw->pci_suspending = 0;
 
 	return ret;
+}
+
+void aicwf_pcie_schedule_recovery(struct rwnx_hw *rwnx_hw, const char *reason)
+{
+	if (!rwnx_hw || !rwnx_hw->pcidev || !rwnx_hw->pcidev->bus_if ||
+	    rwnx_hw->pcidev->bus_if->state == BUS_DOWN_ST)
+		return;
+
+	if (rwnx_hw->last_fw_recover_jiffies != 0 &&
+	    time_before(jiffies, rwnx_hw->last_fw_recover_jiffies + msecs_to_jiffies(10000)))
+		return;
+
+	if (test_and_set_bit(0, &rwnx_hw->fw_recovering))
+		return;
+
+	pr_warn("aic8800: scheduling internal SoC firmware recovery (%s)\n",
+		reason ? reason : "unknown");
+	schedule_work(&rwnx_hw->fw_recover_work);
+}
+
+void aicwf_pcie_fw_recover_work(struct work_struct *work)
+{
+	struct rwnx_hw *rwnx_hw = container_of(work, struct rwnx_hw, fw_recover_work);
+	int ret;
+
+	if (!rwnx_hw || !rwnx_hw->pcidev || !rwnx_hw->pcidev->bus_if ||
+	    rwnx_hw->pcidev->bus_if->state == BUS_DOWN_ST)
+		goto out;
+
+	rwnx_hw->last_fw_recover_jiffies = jiffies;
+	rwnx_hw->pci_suspending = 1;
+
+	ret = aicwf_resume_access();
+	rwnx_hw->pci_suspending = 0;
+
+	if (ret)
+		pr_err("aic8800: internal SoC firmware recovery failed (%d)\n", ret);
+	else
+		pr_info("aic8800: internal SoC firmware recovery completed\n");
+
+out:
+	clear_bit(0, &rwnx_hw->fw_recovering);
 }
 
 static int aicwf_disconnect_inform(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif) {
@@ -488,6 +547,35 @@ static void aicwf_pcie_txdata_db(struct aic_pci_dev *pciedev)
         writel(2, pciedev->emb_tpci + 0x0ec);
 }
 
+static void aicwf_pcie_deinit_hw(struct aic_pci_dev *pciedev)
+{
+	struct pci_dev *pci_dev = pciedev->pci_dev;
+
+#ifdef CONFIG_WS
+	unregister_ws();
+#endif
+	free_irq(pci_dev->irq, pciedev);
+	if (pciedev->pci_bar0_vaddr) {
+		iounmap(pciedev->pci_bar0_vaddr);
+		pciedev->pci_bar0_vaddr = NULL;
+	}
+	if (!pciedev->is_1bar) {
+		if (pciedev->pci_bar1_vaddr) {
+			iounmap(pciedev->pci_bar1_vaddr);
+			pciedev->pci_bar1_vaddr = NULL;
+		}
+		if (pciedev->pci_bar2_vaddr) {
+			iounmap(pciedev->pci_bar2_vaddr);
+			pciedev->pci_bar2_vaddr = NULL;
+		}
+	}
+	pci_disable_msi(pci_dev);
+	pci_release_regions(pci_dev);
+	pci_clear_master(pci_dev);
+	pci_disable_device(pci_dev);
+	dev_set_drvdata(&pci_dev->dev, NULL);
+}
+
 static int aicwf_pcie_probe(struct pci_dev *pci_dev, const struct pci_device_id *pci_id)
 {
 	int ret = -ENODEV;
@@ -537,6 +625,9 @@ static int aicwf_pcie_probe(struct pci_dev *pci_dev, const struct pci_device_id 
         ret = aicwf_pcie_setst(pciedev);
 	    if(ret) {
 		    printk("%s: pci set&tst fail\n", __func__);
+		    aicwf_pcie_deinit_hw(pciedev);
+		    kfree(pciedev);
+		    kfree(bus_if);
 		    return ret;
 	    }
     }
@@ -559,21 +650,23 @@ static void aicwf_pcie_remove(struct pci_dev *pci_dev)
 	printk("%s\n", __func__);
 
     bus_if->state = BUS_DOWN_ST;
+    if (pci->rwnx_hw)
+        rwnx_platform_deinit(pci->rwnx_hw);
     rwnx_cmd_mgr_deinit(&bus_if->bus_priv.pci->cmd_mgr);
 
 #ifdef CONFIG_WS
 	unregister_ws();
 #endif
 	free_irq(pci_dev->irq, pci);
-	pci_disable_device(pci_dev);
 	iounmap(pci->pci_bar0_vaddr);
 	if (!pci->is_1bar) {
 		iounmap(pci->pci_bar1_vaddr);
 		iounmap(pci->pci_bar2_vaddr);
 	}
+	pci_disable_msi(pci_dev);
 	pci_release_regions(pci_dev);
 	pci_clear_master(pci_dev);
-	pci_disable_msi(pci_dev);
+	pci_disable_device(pci_dev);
 
 #ifdef AICWF_PCIE_SUPPORT
 	if (pci->bus_if->busrx_thread) {

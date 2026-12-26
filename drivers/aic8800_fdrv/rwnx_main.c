@@ -7343,6 +7343,9 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
 	INIT_DELAYED_WORK(&rwnx_hw->scan_throttle_work, rwnx_scan_throttle_work);
 	rwnx_hw->has_completed_scan = false;
 	rwnx_hw->last_scan_done_jiffies = 0;
+	INIT_WORK(&rwnx_hw->fw_recover_work, aicwf_pcie_fw_recover_work);
+	rwnx_hw->fw_recovering = 0;
+	rwnx_hw->last_fw_recover_jiffies = 0;
 	INIT_WORK(&rwnx_hw->apmStalossWork, apm_staloss_work_process);
 	rwnx_hw->apmStaloss_wq = create_singlethread_workqueue("apmStaloss_wq");
 	if (!rwnx_hw->apmStaloss_wq) {
@@ -7634,12 +7637,18 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
 	RWNX_DBG(RWNX_FN_ENTRY_STR);
 
 	cancel_delayed_work_sync(&rwnx_hw->scan_throttle_work);
+	cancel_work_sync(&rwnx_hw->fw_recover_work);
 
 #ifdef AICWF_USB_SUPPORT
 	if (rwnx_hw->usbdev->bus_if->state != BUS_DOWN_ST)
 #endif
 #ifdef AICWF_SDIO_SUPPORT
 	if (rwnx_hw->sdiodev->bus_if->state != BUS_DOWN_ST)
+#endif
+#ifdef AICWF_PCIE_SUPPORT
+	if (rwnx_hw->pcidev && rwnx_hw->pcidev->bus_if &&
+	    rwnx_hw->pcidev->bus_if->state != BUS_DOWN_ST &&
+	    rwnx_hw->pcidev->cmd_mgr.state != RWNX_CMD_MGR_STATE_CRASHED)
 #endif
 		rwnx_send_set_stack_start_req(rwnx_hw, 0, 0, 0, 0, &set_start_cfm);
 

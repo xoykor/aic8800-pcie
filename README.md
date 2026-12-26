@@ -23,6 +23,11 @@ Linux PCIe Wi-Fi 6 + internal USB Bluetooth driver (**DKMS**) for **AICSemi AIC8
   - The driver throttles repeated wildcard background scans while `wlan0` is disconnected (`scan_cooldown_sec=30` by default; `0` disables), while immediately allowing directed SSID scans and active connections.
 - **Quiet Default Kernel Logging:**
   - Sets `aicwf_dbg_level=1` (`LOGERROR`) by default to avoid `LOGTRACE` spam in `dmesg`/`journalctl` (still adjustable at runtime via module parameter).
+- **Freeze Prevention & Internal SoC Recovery (`aic8800_fdrv`):**
+  - `fw_no_assert_halt=1` (default; `0` disables): applies a version-checked in-SRAM override before booting the embedded CPU (leaving `.bin` files untouched) so non-fatal assertions log a rate-limited warning via `PCIE_FW_ERR_BIT` instead of stalling the SoC.
+  - Fatal firmware exceptions and command timeouts trigger an internal SoC reload (without issuing a PCIe Secondary Bus Reset) with a 10-second cooldown, preserving full Wi-Fi + Bluetooth coexistence.
+  - Keeps `a69c:8d85/8d95/8d81` USB runtime PM active (`power/control=on`) across `add|bind` events and auto-detects kernels whose `btusb` already includes the `0xa69c:0x8d85` ZLP quirk.
+  - Installs a driver-scoped NetworkManager drop-in (`wifi.scan-rand-mac-address=no` for `driver:aic8800D80_fdrv`) so background scans do not tear down `wlan0` while Bluetooth audio/HID is active; normal Wi-Fi scanning and connections remain fully enabled.
 
 ## Installation
 

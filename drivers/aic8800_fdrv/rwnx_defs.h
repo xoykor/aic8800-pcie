@@ -640,6 +640,9 @@ struct rwnx_hw {
 	struct delayed_work scan_throttle_work;
 	unsigned long last_scan_done_jiffies;
 	bool has_completed_scan;
+	struct work_struct fw_recover_work;
+	unsigned long fw_recovering;
+	unsigned long last_fw_recover_jiffies;
 	struct rwnx_chanctx chanctx_table[NX_CHAN_CTXT_CNT];
 	u8 cur_chanctx;
 

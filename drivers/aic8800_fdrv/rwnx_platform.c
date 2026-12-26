@@ -704,10 +704,12 @@ int pcie_reset_firmware(struct rwnx_hw *rwnx_hw, u32 fw_addr)
         volatile unsigned int *reset_bit = (volatile unsigned int *)(adev->pci_bar1_vaddr + 0x500128);
         volatile unsigned int *clear_bit = (volatile unsigned int *)(adev->pci_bar1_vaddr + 0x50012c);
 
+        writel(0, adev->pci_bar1_vaddr + AIC8800D80_PCIE_MBOX_COMREG7_OFFSET);
         reset_addr[0] = fw_addr; //reset firmware to fw_addr
         reset_bit[0] = (0X01<<5);
         clear_bit[0] = (0X01<<5);
     } else {
+        writel(0, adev->emb_mbox + AIC8800D80X2_PCIE_MBOX_COMREG7_OFFSET);
         writel(fw_addr, adev->emb_sctl + 0x044);
         writel((1<<5),  adev->emb_sctl + 0x128);
         writel((1<<5),  adev->emb_sctl + 0x12c);
@@ -720,8 +722,12 @@ int pcie_reset_firmware(struct rwnx_hw *rwnx_hw, u32 fw_addr)
 
 	if (adev->is_1bar) {
 		u32 irq_en = readl(adev->emb_mbox + 0x20c);
-		if ((irq_en & 0x7) != 0x7)
-			writel(irq_en | 0x7, adev->emb_mbox + 0x20c);
+		if ((irq_en & 0xf) != 0xf)
+			writel(irq_en | 0xf, adev->emb_mbox + 0x20c);
+	} else {
+		u32 irq_en = readl(adev->pci_bar1_vaddr + 0x3520c);
+		if ((irq_en & 0xf) != 0xf)
+			writel(irq_en | 0xf, adev->pci_bar1_vaddr + 0x3520c);
 	}
 
 	return err;
@@ -2157,6 +2163,10 @@ int rwnx_plat_userconfig_upload_android(struct rwnx_hw *rwnx_hw, char *fw_path, 
 }
 extern int adap_test;
 
+static int fw_no_assert_halt = 1;
+module_param(fw_no_assert_halt, int, 0644);
+MODULE_PARM_DESC(fw_no_assert_halt, "Convert non-fatal firmware assert halts into non-blocking warnings (1=enabled, 0=disabled)");
+
 #define NEW_PATCH_BUFFER_MAP    1
 
 static inline int aic_patch_mem_read32(struct aic_pci_dev *adev, u32 chip_addr, u32 *val)
@@ -2175,6 +2185,78 @@ static inline int aic_patch_mem_write32(struct aic_pci_dev *adev, u32 chip_addr,
 		return 0;
 	}
 	return aicwf_pcie_tran(adev, chip_addr, &val, sizeof(u32), AIC_TRAN_DRV2EMB, 1);
+}
+
+static int aic_patch_fw_assert_nohalt(struct aic_pci_dev *adev)
+{
+	struct aic_sram_patch {
+		u32 addr;
+		u32 expect;
+		u32 value;
+	};
+	static const struct aic_sram_patch fmacfwbt_patch[] = {
+		{ 0x00159724, 0x4604b570, 0x4604b570 },
+		{ 0x00159728, 0x4d0db672, 0x4d0dbf00 },
+		{ 0x00159734, 0x460a602e, 0x460a461e },
+		{ 0x0015973c, 0x4b0afe8f, 0xbf00fe8f },
+		{ 0x00159740, 0x681b4a0a, 0x602e4a0a },
+		{ 0x00159744, 0x60112108, 0x60112108 },
+		{ 0x00159748, 0x2b02781b, 0xbf00bd70 },
+		{ 0x00159760, 0x40320038, 0x4003529c },
+		{ 0x00176248, 0x00000001, 0x00000000 },
+	};
+	static const struct aic_sram_patch fmacfw_patch[] = {
+		{ 0x0014c670, 0x4604b570, 0x4604b570 },
+		{ 0x0014c674, 0x4d09b672, 0x4d09bf00 },
+		{ 0x0014c680, 0x460a602e, 0x460a461e },
+		{ 0x0014c688, 0x4b06fb01, 0xbf00fb01 },
+		{ 0x0014c68c, 0x681b4a06, 0x602e4a06 },
+		{ 0x0014c690, 0x60112108, 0x60112108 },
+		{ 0x0014c694, 0xd1fd2b00, 0xbf00bd70 },
+		{ 0x0014c69c, 0x40320038, 0x4003529c },
+		{ 0x0016fcac, 0x00000001, 0x00000000 },
+	};
+	const struct aic_sram_patch *tbl = NULL;
+	size_t tbl_len = 0, i;
+	u32 val = 0;
+
+	if (!fw_no_assert_halt)
+		return 0;
+
+	for (i = 0; i < ARRAY_SIZE(fmacfwbt_patch); i++) {
+		if (aic_patch_mem_read32(adev, fmacfwbt_patch[i].addr, &val) ||
+		    val != fmacfwbt_patch[i].expect)
+			break;
+	}
+	if (i == ARRAY_SIZE(fmacfwbt_patch)) {
+		tbl = fmacfwbt_patch;
+		tbl_len = ARRAY_SIZE(fmacfwbt_patch);
+	} else {
+		for (i = 0; i < ARRAY_SIZE(fmacfw_patch); i++) {
+			if (aic_patch_mem_read32(adev, fmacfw_patch[i].addr, &val) ||
+			    val != fmacfw_patch[i].expect)
+				break;
+		}
+		if (i == ARRAY_SIZE(fmacfw_patch)) {
+			tbl = fmacfw_patch;
+			tbl_len = ARRAY_SIZE(fmacfw_patch);
+		}
+	}
+
+	if (!tbl) {
+		pr_info_once("aic8800: firmware assert handler layout unrecognized; skipping non-blocking override\n");
+		return 0;
+	}
+
+	for (i = 0; i < tbl_len; i++) {
+		if (tbl[i].value == tbl[i].expect)
+			continue;
+		if (aic_patch_mem_write32(adev, tbl[i].addr, tbl[i].value))
+			return -1;
+	}
+
+	pr_info_once("aic8800: armed non-blocking firmware assert handler\n");
+	return 0;
 }
 
 int patch_config(struct rwnx_hw *rwnx_hw)
@@ -2258,6 +2340,9 @@ int patch_config(struct rwnx_hw *rwnx_hw)
 
 	for (cnt = 0; cnt < 4; cnt++)
 		aic_patch_mem_write32(adev, AIC_PATCH_ADDR(block_size[cnt]), 0);
+
+	if (adev->chip_id == PRODUCT_ID_AIC8800D80)
+		aic_patch_fw_assert_nohalt(adev);
 
 	return 0;
 }
@@ -2747,7 +2832,7 @@ void get_userconfig_txpwr_loss(txpwr_loss_conf_t *txpwr_loss)
  * rwnx_plat_userconfig_load  ---Load aic_userconfig.txt
  *@filename name of config
 */
-static int rwnx_plat_userconfig_load(struct rwnx_hw *rwnx_hw) {
+int rwnx_plat_userconfig_load(struct rwnx_hw *rwnx_hw) {
 
 	/*if(rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8801){
 
@@ -3221,11 +3306,45 @@ int rwnx_platform_on(struct rwnx_hw *rwnx_hw, void *config)
  */
 void rwnx_platform_off(struct rwnx_hw *rwnx_hw, void **config)
 {
-#if defined(AICWF_USB_SUPPORT) || defined(AICWF_SDIO_SUPPORT)  || defined(AICWF_PCIE_SUPPORT)
+#ifdef AICWF_PCIE_SUPPORT
+	rwnx_hw->plat->enabled = false;
+	rwnx_hw->pci_suspending = 1;
+	if (rwnx_hw->pcidev) {
+		struct aic_pci_dev *adev = rwnx_hw->pcidev;
+
+		if (adev->bus_if)
+			adev->bus_if->state = BUS_DOWN_ST;
+		if (adev->is_1bar) {
+			if (adev->emb_mbox) {
+				writel(0x0000003f, adev->emb_mbox + 0x210);
+				writel(0x0000003f, adev->emb_mbox + 0x208);
+			}
+			if (adev->emb_sctl)
+				writel(0x20, adev->emb_sctl + 0x128);
+		} else if (adev->pci_bar1_vaddr) {
+			writel(0x0000003f, adev->pci_bar1_vaddr + 0x35210);
+			writel(0x0000003f, adev->pci_bar1_vaddr + 0x35208);
+			writel(0x20, adev->pci_bar1_vaddr + 0x500128);
+		}
+		adev->rwnx_hw = NULL;
+		smp_wmb();
+		if (adev->pci_dev) {
+			synchronize_irq(adev->pci_dev->irq);
+			if (rwnx_hw->is_irq_disable) {
+				rwnx_hw->is_irq_disable = 0;
+				enable_irq(adev->pci_dev->irq);
+			}
+		}
+	}
+	tasklet_kill(&rwnx_hw->task);
+	tasklet_kill(&rwnx_hw->task_txrestart);
+	cancel_work_sync(&rwnx_hw->fw_recover_work);
+	return;
+#elif defined(AICWF_USB_SUPPORT) || defined(AICWF_SDIO_SUPPORT)
 	rwnx_hw->plat->enabled = false;
 	tasklet_kill(&rwnx_hw->task);
 	tasklet_kill(&rwnx_hw->task_txrestart);
-	return ;
+	return;
 #endif
 
 	if (!rwnx_hw->plat->enabled) {

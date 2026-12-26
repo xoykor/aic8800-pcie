@@ -79,6 +79,28 @@ void rwnx_task(unsigned long data)
         } else
             writel(status, adev->emb_mbox + AIC8800D80X2_PCIE_IRQ_ACK_OFFSET);
 
+        if (status & PCIE_FW_ERR_BIT) {
+            u32 assert_line = 0;
+
+            if (!adev->is_1bar) {
+                assert_line = readl(rwnx_hw->pcidev->pci_bar1_vaddr + AIC8800D80_PCIE_MBOX_COMREG7_OFFSET);
+                if (assert_line)
+                    writel(0, rwnx_hw->pcidev->pci_bar1_vaddr + AIC8800D80_PCIE_MBOX_COMREG7_OFFSET);
+            } else {
+                assert_line = readl(adev->emb_mbox + AIC8800D80X2_PCIE_MBOX_COMREG7_OFFSET);
+                if (assert_line)
+                    writel(0, adev->emb_mbox + AIC8800D80X2_PCIE_MBOX_COMREG7_OFFSET);
+            }
+
+            if (assert_line) {
+                if (net_ratelimit())
+                    pr_warn("aic8800: firmware non-fatal assert bypassed (line %u)\n", assert_line);
+            } else {
+                aicwf_pcie_schedule_recovery(rwnx_hw, "ARM CPU exception");
+                break;
+            }
+        }
+
         if(status & PCIE_RX_MSG_BIT) {
             struct rwnx_ipc_buf *buf = rwnx_hw->ipc_env->msgbuf[rwnx_hw->ipc_env->msgbuf_idx];
             struct ipc_e2a_msg *msg = buf->addr;
